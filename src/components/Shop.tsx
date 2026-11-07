@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { SHEET_REFRESH_SECONDS } from "@/config/tienda";
 import type { Product } from "@/lib/product-types";
 import { formatPrice } from "@/lib/money";
@@ -18,12 +19,185 @@ function stockLabel(stock: number) {
   return "En stock";
 }
 
-function filterClass(active: boolean) {
-  return `border-b pb-1 text-[10px] uppercase tracking-[0.22em] transition-colors ${
-    active
-      ? "border-perez-negro text-perez-negro dark:border-perez-marfil dark:text-perez-marfil"
-      : "border-transparent text-perez-oliva hover:text-perez-negro dark:text-perez-champagne dark:hover:text-perez-marfil"
-  }`;
+function sameCategory(value: string, category: string) {
+  return value.trim().toLowerCase() === category.trim().toLowerCase();
+}
+
+function productHasCategory(product: Product, category: string) {
+  return (product.categorias ?? []).some((item) => sameCategory(item, category));
+}
+
+const AUDIENCE_ORDER = ["Hombres", "Mujeres", "Kids", "Accesorios"];
+const TYPE_ORDER = [
+  "Camisetas",
+  "Suéteres",
+  "Suéter",
+  "Sueter",
+  "Jeans",
+  "Bermudas",
+  "Tenis",
+  "Sandalias",
+  "Chanclas",
+  "Gorras",
+];
+
+function isAudienceName(value: string) {
+  return AUDIENCE_ORDER.some((item) => sameCategory(item, value));
+}
+
+function catalogHref(audience: string, tipo: string) {
+  const params = new URLSearchParams();
+  if (audience) params.set("cat", audience);
+  if (tipo) params.set("tipo", tipo);
+  const query = params.toString();
+  return query ? `/catalogo?${query}` : "/catalogo";
+}
+
+function sortTypes(types: string[]) {
+  const otras = types.filter((item) => sameCategory(item, "Otras marcas"));
+  const rest = types.filter((item) => !sameCategory(item, "Otras marcas"));
+  rest.sort((a, b) => {
+    const ia = TYPE_ORDER.findIndex((item) => sameCategory(item, a));
+    const ib = TYPE_ORDER.findIndex((item) => sameCategory(item, b));
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b, "es");
+  });
+  return [...rest, ...otras];
+}
+
+function FilterMenu({
+  label,
+  value,
+  options,
+  open,
+  onToggle,
+  hrefFor,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  open: boolean;
+  onToggle: () => void;
+  hrefFor: (item: string) => string;
+}) {
+  const active = Boolean(value);
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={onToggle}
+        className={`inline-flex h-9 items-center gap-3 border px-4 text-[10px] uppercase tracking-[0.2em] transition-colors ${
+          active
+            ? "border-perez-negro bg-perez-negro text-white dark:border-perez-marfil dark:bg-perez-marfil dark:text-perez-negro"
+            : "border-perez-negro/20 text-perez-negro hover:border-perez-negro dark:border-white/25 dark:text-perez-marfil dark:hover:border-perez-marfil"
+        }`}
+      >
+        <span className={active ? "opacity-70" : "text-perez-oliva dark:text-perez-champagne"}>
+          {label}
+        </span>
+        <span>{value || "Todas"}</span>
+        <span
+          className={`text-[9px] leading-none transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden
+        >
+          ▾
+        </span>
+      </button>
+      {open ? (
+        <div
+          role="listbox"
+          className="absolute left-0 z-[60] mt-2 min-w-full overflow-hidden border border-perez-negro/15 bg-white py-1 shadow-xl dark:border-white/15 dark:bg-perez-noche sm:min-w-[200px]"
+        >
+          {["", ...options].map((item) => {
+            const selected = item ? sameCategory(value, item) : !value;
+            return (
+              <Link
+                key={item || "todas"}
+                href={hrefFor(item)}
+                scroll={false}
+                role="option"
+                aria-selected={selected}
+                className={`flex items-center justify-between gap-6 px-4 py-2.5 text-[10px] uppercase tracking-[0.2em] ${
+                  selected
+                    ? "bg-black/[0.04] text-perez-negro dark:bg-white/10 dark:text-perez-marfil"
+                    : "text-perez-oliva hover:bg-black/[0.03] dark:text-perez-champagne dark:hover:bg-white/5"
+                }`}
+              >
+                <span>{item || "Todas"}</span>
+                {selected ? <span aria-hidden>✓</span> : null}
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CategoryFilter({
+  audience,
+  tipo,
+  types,
+  count,
+}: {
+  audience: string;
+  tipo: string;
+  types: string[];
+  count: number;
+}) {
+  const [open, setOpen] = useState<"" | "audience" | "tipo">("");
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen("");
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen("");
+    };
+    document.addEventListener("mousedown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    setOpen("");
+  }, [audience, tipo]);
+
+  return (
+    <div className="mb-7 flex flex-wrap items-center gap-3">
+      <div ref={box} className="flex flex-wrap items-center gap-3">
+        <FilterMenu
+          label="Colección"
+          value={audience}
+          options={AUDIENCE_ORDER}
+          open={open === "audience"}
+          onToggle={() => setOpen((value) => (value === "audience" ? "" : "audience"))}
+          hrefFor={(item) => catalogHref(item, tipo)}
+        />
+        <FilterMenu
+          label="Prenda"
+          value={tipo}
+          options={types}
+          open={open === "tipo"}
+          onToggle={() => setOpen((value) => (value === "tipo" ? "" : "tipo"))}
+          hrefFor={(item) => catalogHref(audience, item)}
+        />
+      </div>
+      <p className="ml-auto text-[10px] uppercase tracking-[0.18em] text-perez-oliva dark:text-perez-champagne">
+        {count} {count === 1 ? "prenda" : "prendas"}
+      </p>
+    </div>
+  );
 }
 
 function SizePicker({
@@ -233,7 +407,7 @@ function ProductModal({
   );
 }
 
-function ShopSkeleton() {
+export function ShopSkeleton() {
   return (
     <div className="grid grid-cols-2 gap-5 sm:gap-7 lg:grid-cols-3">
       {[0, 1, 2, 3].map((item) => (
@@ -247,19 +421,24 @@ function ShopSkeleton() {
   );
 }
 
-export function Shop({ initialCategory }: { initialCategory?: string }) {
-  const router = useRouter();
+export function Shop({
+  initialCategory,
+  initialTipo,
+}: {
+  initialCategory?: string;
+  initialTipo?: string;
+}) {
+  const searchParams = useSearchParams();
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<string[]>(
-    initialCategory ? [initialCategory] : []
-  );
   const [open, setOpen] = useState<Product | null>(null);
-
-  useEffect(() => {
-    setSelected(initialCategory ? [initialCategory] : []);
-  }, [initialCategory]);
+  const catParam =
+    searchParams.get("cat")?.trim() || initialCategory?.trim() || "";
+  const tipoParam =
+    searchParams.get("tipo")?.trim() || initialTipo?.trim() || "";
+  const audience = isAudienceName(catParam) ? catParam : "";
+  const tipo = tipoParam || (catParam && !isAudienceName(catParam) ? catParam : "");
 
   useEffect(() => {
     let cancelled = false;
@@ -294,33 +473,29 @@ export function Shop({ initialCategory }: { initialCategory?: string }) {
     };
   }, []);
 
-  const categories = useMemo(() => {
+  const types = useMemo(() => {
+    const pool = audience
+      ? products.filter((product) => productHasCategory(product, audience))
+      : products;
     const seen = new Set<string>();
-    for (const product of products) {
+    for (const product of pool) {
       for (const category of product.categorias ?? []) {
-        seen.add(category);
+        if (!isAudienceName(category) && !sameCategory(category, "Otras marcas")) {
+          seen.add(category);
+        }
       }
     }
-    for (const category of selected) {
-      if (category) seen.add(category);
-    }
-    return Array.from(seen).sort((a, b) => a.localeCompare(b, "es"));
-  }, [products, selected]);
+    if (tipo && !isAudienceName(tipo)) seen.add(tipo);
+    return sortTypes(Array.from(seen));
+  }, [products, audience, tipo]);
 
   const visible = useMemo(() => {
-    if (!selected.length) return products;
-    return products.filter((product) =>
-      selected.some((category) => (product.categorias ?? []).includes(category))
-    );
-  }, [products, selected]);
-
-  const applyCategory = (category: string | null) => {
-    setSelected(category ? [category] : []);
-    const url = category
-      ? `/catalogo?cat=${encodeURIComponent(category)}`
-      : "/catalogo";
-    router.replace(url, { scroll: false });
-  };
+    return products.filter((product) => {
+      if (audience && !productHasCategory(product, audience)) return false;
+      if (tipo && !productHasCategory(product, tipo)) return false;
+      return true;
+    });
+  }, [products, audience, tipo]);
 
   if (loading) {
     return <ShopSkeleton />;
@@ -340,41 +515,20 @@ export function Shop({ initialCategory }: { initialCategory?: string }) {
 
   return (
     <div>
-      {categories.length > 1 ? (
-        <div className="mb-7 flex flex-wrap gap-x-6 gap-y-3">
-          <button
-            type="button"
-            onClick={() => applyCategory(null)}
-            className={filterClass(selected.length === 0)}
-          >
-            Todas
-          </button>
-          {categories.map((category) => (
-            <button
-              key={category}
-              type="button"
-              onClick={() =>
-                applyCategory(
-                  selected.length === 1 && selected[0] === category
-                    ? null
-                    : category
-                )
-              }
-              className={filterClass(selected.includes(category))}
-            >
-              {category}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <CategoryFilter
+        audience={audience}
+        tipo={tipo}
+        types={types}
+        count={visible.length}
+      />
 
       {visible.length ? (
         <div className="grid grid-cols-2 gap-5 sm:gap-7 lg:grid-cols-3">
-          {visible.map((product) => {
+          {visible.map((product, index) => {
             const soldOut = product.stock < 1;
             const cover = productFotos(product)[0];
             return (
-              <article key={product.id}>
+              <article key={`${product.id}-${index}`}>
                 <button
                   type="button"
                   onClick={() => setOpen(product)}
@@ -382,6 +536,7 @@ export function Shop({ initialCategory }: { initialCategory?: string }) {
                 >
                   <div className="aspect-[3/4] overflow-hidden rounded-2xl bg-black/[0.04] dark:bg-perez-noche">
                     <img
+                      key={cover}
                       src={cover}
                       alt={product.nombre}
                       referrerPolicy="no-referrer"
@@ -401,7 +556,11 @@ export function Shop({ initialCategory }: { initialCategory?: string }) {
         </div>
       ) : (
         <p className="text-sm text-perez-oliva dark:text-perez-champagne">
-          Aún no hay prendas{selected[0] ? ` en ${selected[0]}` : " en esas categorías"}.
+          Aún no hay prendas
+          {audience || tipo
+            ? ` en ${[audience, tipo].filter(Boolean).join(" · ")}`
+            : " en esas categorías"}
+          .
         </p>
       )}
 

@@ -80,15 +80,21 @@ export function parseTallas(value: unknown): string[] {
 }
 
 export function parseProductRows(rows: Record<string, unknown>[]): Product[] {
+  const usedIds = new Set<string>();
+
   return rows
     .map((row, index) => {
       const nombre = String(row.nombre ?? row.Nombre ?? "").trim();
       if (!nombre) return null;
 
       const fotos = parseFotos(row.fotos ?? row.Fotos ?? row.foto ?? row.Foto);
+      const baseId = String((row.id ?? row.Id ?? slug(nombre)) || `prd-${index + 1}`);
+      let id = baseId;
+      if (usedIds.has(id)) id = `${baseId}-${index + 1}`;
+      usedIds.add(id);
 
       return {
-        id: String(row.id ?? row.Id ?? slug(nombre) ?? `prd-${index + 1}`),
+        id,
         nombre,
         precio: Number(row.precio ?? row.Precio) || 0,
         stock: Number(row.stock ?? row.Stock ?? row.cantidad ?? row.Cantidad) || 0,

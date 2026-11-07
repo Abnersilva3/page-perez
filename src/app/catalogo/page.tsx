@@ -1,4 +1,5 @@
-import { Shop } from "@/components/Shop";
+import { Suspense } from "react";
+import { Shop, ShopSkeleton } from "@/components/Shop";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -8,7 +9,7 @@ export const metadata: Metadata = {
 export default function CatalogoPage({
   searchParams,
 }: {
-  searchParams: { cat?: string };
+  searchParams: { cat?: string; tipo?: string };
 }) {
   return (
     <section className="bg-perez-arena pb-16 pt-6 dark:bg-perez-negro sm:pb-20 sm:pt-8">
@@ -23,7 +24,12 @@ export default function CatalogoPage({
           La línea PEREZ y otras firmas seleccionadas. Eliges, reservas y cierras por WhatsApp.
         </p>
         <div className="mt-7">
-          <Shop initialCategory={searchParams.cat} />
+          <Suspense fallback={<ShopSkeleton />}>
+            <Shop
+              initialCategory={searchParams.cat}
+              initialTipo={searchParams.tipo}
+            />
+          </Suspense>
         </div>
       </div>
     </section>
