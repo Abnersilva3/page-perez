@@ -79,16 +79,39 @@ export function parseTallas(value: unknown): string[] {
   });
 }
 
-export function parseProductRows(rows: Record<string, unknown>[]): Product[] {
+function normalizeKey(key: string) {
+  const k = key
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+  if (k.startsWith("talla")) return "tallas";
+  if (k.startsWith("categoria")) return "categorias";
+  if (k.startsWith("foto")) return "fotos";
+  return k;
+}
+
+function toNumber(value: unknown) {
+  if (typeof value === "number") return value;
+  const cleaned = String(value ?? "").replace(/[^0-9.\-]/g, "");
+  return Number(cleaned) || 0;
+}
+
+export function parseProductRows(rawRows: Record<string, unknown>[]): Product[] {
+  const rows = rawRows.map((raw) => {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(raw)) out[normalizeKey(key)] = value;
+    return out;
+  });
   const usedIds = new Set<string>();
 
   return rows
     .map((row, index) => {
-      const nombre = String(row.nombre ?? row.Nombre ?? "").trim();
+      const nombre = String(row.nombre ?? "").trim();
       if (!nombre) return null;
 
-      const fotos = parseFotos(row.fotos ?? row.Fotos ?? row.foto ?? row.Foto);
-      const baseId = String((row.id ?? row.Id ?? slug(nombre)) || `prd-${index + 1}`);
+      const fotos = parseFotos(row.fotos);
+      const baseId = String((row.id ?? slug(nombre)) || `prd-${index + 1}`);
       let id = baseId;
       if (usedIds.has(id)) id = `${baseId}-${index + 1}`;
       usedIds.add(id);
@@ -96,15 +119,15 @@ export function parseProductRows(rows: Record<string, unknown>[]): Product[] {
       return {
         id,
         nombre,
-        precio: Number(row.precio ?? row.Precio) || 0,
-        stock: Number(row.stock ?? row.Stock ?? row.cantidad ?? row.Cantidad) || 0,
+        precio: toNumber(row.precio),
+        stock: toNumber(row.stock ?? row.cantidad),
         foto: fotos[0],
         fotos,
         categorias: parseCategories(
-          row.categorias ?? row.Categorias ?? row.categoria ?? row.Categoria
+          row.categorias
         ),
-        tallas: parseTallas(row.tallas ?? row.Tallas ?? row.talla ?? row.Talla),
-        descripcion: String(row.descripcion ?? row.Descripcion ?? ""),
+        tallas: parseTallas(row.tallas),
+        descripcion: String(row.descripcion ?? ""),
       } satisfies Product;
     })
     .filter((item): item is Product => item !== null);
